@@ -16,23 +16,23 @@ import scala.compiletime.{constValue, constValueTuple, erasedValue, summonFrom, 
 object SchemaAuto:
   inline def derive[T](using m: Mirror.Of[T]): Schema[T] = derive[T](true)
 
-  inline def derive[T](nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
+  inline def derive[T](inline nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
     derive[T](None, nullabilityLenient)
 
   inline def derive[T](discriminatorName: String)(using m: Mirror.Of[T]): Schema[T] =
     derive[T](discriminatorName, true)
 
-  inline def derive[T](discriminatorName: String, nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
+  inline def derive[T](discriminatorName: String, inline nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
     derive[T](discriminatorName.some, nullabilityLenient)
 
-  inline def derive[T](discriminatorName: Option[String], nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
+  inline def derive[T](discriminatorName: Option[String], inline nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
     inline m match
       case p: Mirror.ProductOf[T] => deriveProduct[T](discriminatorName, nullabilityLenient)(using p)
       case s: Mirror.SumOf[T] => deriveSum[T](discriminatorName, nullabilityLenient)(using s)
 
   // when nullabilityLenient is set to true, optional fields can be interpreted as either explicitly null or as completely missing
   // schema favours missing fields on writes, but accepts both on reads
-  private inline def deriveProduct[T](discriminatorName: Option[String], nullabilityLenient: Boolean)(using m: Mirror.ProductOf[T]): Schema[T] =
+  private inline def deriveProduct[T](discriminatorName: Option[String], inline nullabilityLenient: Boolean)(using m: Mirror.ProductOf[T]): Schema[T] =
     val names = constValueTuple[m.MirroredElemLabels].toList.map(_.toString)
     // field values are accumulated as a flat List[Any] in declaration order
     val fields = collectFields[T, m.MirroredElemTypes](names, 0)(using nullabilityLenient).map(values => m.fromProduct(Tuple.fromArray(values.toArray)))
@@ -45,7 +45,7 @@ object SchemaAuto:
         Schema.fields(fields)
 
   // fields are processed in chunks of 21 to stay within the inline recursion limit (-Xmax-inlines, 32 by default)
-  private inline def collectFields[T, Elems <: Tuple](names: List[String], idx: Int)(using nullabilityLenient: Boolean): FreeApplicative[Field[T, *], List[Any]] =
+  private inline def collectFields[T, Elems <: Tuple](names: List[String], idx: Int)(using inline nullabilityLenient: Boolean): FreeApplicative[Field[T, *], List[Any]] =
     inline erasedValue[Elems] match
       case _: EmptyTuple =>
         FreeApplicative.pure(Nil)
@@ -57,7 +57,7 @@ object SchemaAuto:
       case _ =>
         buildField[T, Elems](names, idx)
 
-  private inline def buildField[T, Elems <: Tuple](names: List[String], idx: Int)(using nullabilityLenient: Boolean): FreeApplicative[Field[T, *], List[Any]] =
+  private inline def buildField[T, Elems <: Tuple](names: List[String], idx: Int)(using inline nullabilityLenient: Boolean): FreeApplicative[Field[T, *], List[Any]] =
     inline erasedValue[Elems] match
       case _: EmptyTuple =>
         FreeApplicative.pure(Nil)
@@ -66,16 +66,15 @@ object SchemaAuto:
         val tail = buildField[T, t](names.tail, idx + 1)
         (head, tail).mapN(_ :: _)
 
-  private inline def fieldFor[T, A](name: String, idx: Int)(using nullabilityLenient: Boolean): FreeApplicative[Field[T, *], A] =
+  private inline def fieldFor[T, A](name: String, idx: Int)(using inline nullabilityLenient: Boolean): FreeApplicative[Field[T, *], A] =
     inline erasedValue[A] match
       case _: Option[a] =>
         val schema = summonInline[Schema[a]]
-        val schemaNullable = Schema.nullable[a](using schema)
         val getter: T => Option[a] = (t: T) => t.productElement[Option[a]](idx)
-        val getterNullable: T => Option[Option[a]] = (t: T) => t.productElement[Option[a]](idx).map(_.some)
 
+        // nullabilityLenient must be a compile-time constant
         val field =
-          if nullabilityLenient then Schema.field[T].opt[Option[a]](name, getterNullable)(using schemaNullable).map(_.flatten)
+          inline if nullabilityLenient then Schema.field[T].opt[Option[a]](name, getter(_).map(_.some))(using Schema.nullable[a](using schema)).map(_.flatten)
           else Schema.field[T].opt[a](name, getter)(using schema)
 
         // FreeApplicative[Field[T, *], Option[a]] =:= FreeApplicative[Field[T, *], A]
@@ -86,10 +85,10 @@ object SchemaAuto:
         val getter: T => A = (t: T) => t.productElement[A](idx)
         Schema.field[T](name, getter)(using schema)
 
-  private inline def deriveSum[T](discriminatorName: Option[String], nullabilityLenient: Boolean)(using m: Mirror.SumOf[T]): Schema[T] =
+  private inline def deriveSum[T](discriminatorName: Option[String], inline nullabilityLenient: Boolean)(using m: Mirror.SumOf[T]): Schema[T] =
     Schema.oneOf[T](altBuilder[T, m.MirroredElemTypes](_, discriminatorName, nullabilityLenient))
 
-  private inline def altBuilder[T, Elems <: Tuple](alt: AltBuilder[T], discriminatorName: Option[String], nullabilityLenient: Boolean): Chain[Alt[T]] =
+  private inline def altBuilder[T, Elems <: Tuple](alt: AltBuilder[T], discriminatorName: Option[String], inline nullabilityLenient: Boolean): Chain[Alt[T]] =
     inline erasedValue[Elems] match
       case _: EmptyTuple =>
         Chain.nil
