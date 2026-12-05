@@ -345,23 +345,37 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
     }
 
     it("should derive schema for case class with a tuple-typed field") {
-      implicit val tupleSchema: Schema[(Int, String)] =
-        Schema.record[(Int, String)] { field =>
-          (
-            field("fst", (_: (Int, String))._1),
-            field("snd", (_: (Int, String))._2)
-          ).mapN(_ -> _)
-        }
+      implicit val tupleSchema: Schema[(Int, String)] = SchemaAuto.derive[(Int, String)]
 
       val actual = DocumentWithTuple(1 -> "one", 2)
       val schema = SchemaAuto.derive[DocumentWithTuple]
 
       val expected = V.m(
-        "field0" -> V.m("fst" -> V.n(1), "snd" -> V.s("one")),
+        "field0" -> V.m("_1" -> V.n(1), "_2" -> V.s("one")),
         "field1" -> V.n(2)
       )
 
       check(schema, actual, expected)
+    }
+
+    it("should derive schema for generic case class") {
+      val actual = DocumentGeneric[Int, String](1, Some("opt"), "tag")
+      val actualNone = DocumentGeneric[Int, String](1, None, "tag")
+      val schema = SchemaAuto.derive[DocumentGeneric[Int, String]]
+
+      val expected = V.m(
+        "field0" -> V.n(1),
+        "field1" -> V.s("opt"),
+        "field2" -> V.s("tag")
+      )
+
+      val expectedNone = V.m(
+        "field0" -> V.n(1),
+        "field2" -> V.s("tag")
+      )
+
+      check(schema, actual, expected)
+      check(schema, actualNone, expectedNone)
     }
   }
 }
@@ -506,4 +520,6 @@ object SchemaAutoSpec {
   case class DocumentB(field0: String, field1: String) extends DocumentFamily
 
   final case class DocumentWithTuple(field0: (Int, String), field1: Int)
+
+  final case class DocumentGeneric[A, B](field0: A, field1: Option[B], field2: String)
 }

@@ -93,7 +93,10 @@ object SchemaMacro {
       val getter = q"(x: $tpe) => x.${field.name}"
       val getterNullable = q"(x: $tpe) => x.${field.name}.map(Some(_))"
 
-      val fieldType = field.returnType
+      // resolve the field type as seen from the concrete type, so type parameters are substituted:
+      // for F[Int] the field `value: A` becomes Int; for (Int, String) `_1: T1` becomes Int
+      // val fieldType = field.returnType is not enough
+      val fieldType = field.typeSignatureIn(tpe).finalResultType
 
       if (fieldType.typeConstructor <:< typeOf[Option[?]].typeConstructor)
         fieldType match {
