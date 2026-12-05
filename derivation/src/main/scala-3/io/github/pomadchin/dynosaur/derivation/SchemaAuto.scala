@@ -25,8 +25,8 @@ object SchemaAuto:
   inline def derive[T](inline discriminatorName: String, inline nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
     derive[T](Some(discriminatorName), nullabilityLenient)
 
-  // arguments must be compile-time constants, same as the Scala 2 macro
   inline def derive[T](inline discriminatorName: Option[String], inline nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
+    // require that the arguments are compile-time constants
     requireConst(nullabilityLenient)
     requireConstOption(discriminatorName)
     inline m match

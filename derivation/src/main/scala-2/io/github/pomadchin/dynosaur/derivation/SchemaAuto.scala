@@ -50,19 +50,19 @@ object SchemaMacro {
       try c.eval[Option[String]](c.Expr[Option[String]](c.untypecheck(discriminatorName.tree.duplicate)))
       catch {
         case _: Throwable =>
-          c.abort(c.enclosingPosition, s"discriminatorName must be a compile-time Option[String], got ${showCode(discriminatorName.tree)}")
+          c.abort(c.enclosingPosition, s"discriminatorName should be a compile-time Option[String], got ${showCode(discriminatorName.tree)}")
       }
     val nullability = literalBoolean(c)(nullabilityLenient, "nullabilityLenient")
 
     impl(c)(discriminator, nullability)
   }
 
-  // macro arguments are read at compile time, so they must be literals
+  // require that the arguments are compile-time constants
   private def literalBoolean(c: blackbox.Context)(e: c.Expr[Boolean], param: String): Boolean = {
     import c.universe._
     e.tree match {
       case Literal(Constant(value: Boolean)) => value
-      case other => c.abort(other.pos, s"$param must be a literal true or false, got: ${showCode(other)}")
+      case other => c.abort(other.pos, s"$param should be a literal true or false, got: ${showCode(other)}")
     }
   }
 
@@ -70,7 +70,7 @@ object SchemaMacro {
     import c.universe._
     e.tree match {
       case Literal(Constant(value: String)) => value
-      case other => c.abort(other.pos, s"$param must be a literal string, got: ${showCode(other)}")
+      case other => c.abort(other.pos, s"$param should be a literal string, got: ${showCode(other)}")
     }
   }
 
