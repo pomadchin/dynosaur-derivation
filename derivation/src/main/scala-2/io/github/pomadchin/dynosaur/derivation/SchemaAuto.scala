@@ -26,23 +26,18 @@ object SchemaMacro {
     impl(c)(None, nullabilityLenient = true)
 
   def implNoDiscriminatorAndNullability[T: c.WeakTypeTag](c: blackbox.Context)(nullabilityLenient: c.Expr[Boolean]): c.Expr[Schema[T]] = {
-    import c.universe._
-    val Literal(Constant(nullability: Boolean)) = nullabilityLenient.tree
-    impl(c)(None, nullability)
+    impl(c)(None, literalBoolean(c)(nullabilityLenient, "nullabilityLenient"))
   }
 
   def implWithDiscriminator[T: c.WeakTypeTag](c: blackbox.Context)(discriminatorName: c.Expr[String]): c.Expr[Schema[T]] = {
-    import c.universe._
-    val Literal(Constant(discriminator: String)) = discriminatorName.tree
-    impl(c)(Some(discriminator), nullabilityLenient = true)
+    impl(c)(Some(literalString(c)(discriminatorName, "discriminatorName")), nullabilityLenient = true)
   }
 
   def implWithDiscriminatorAndNullability[T: c.WeakTypeTag](
     c: blackbox.Context
   )(discriminatorName: c.Expr[String], nullabilityLenient: c.Expr[Boolean]): c.Expr[Schema[T]] = {
-    import c.universe._
-    val Literal(Constant(discriminator: String)) = discriminatorName.tree
-    val Literal(Constant(nullability: Boolean)) = nullabilityLenient.tree
+    val discriminator = literalString(c)(discriminatorName, "discriminatorName")
+    val nullability = literalBoolean(c)(nullabilityLenient, "nullabilityLenient")
     impl(c)(Some(discriminator), nullability)
   }
 
@@ -57,9 +52,26 @@ object SchemaMacro {
         case _: Throwable =>
           c.abort(c.enclosingPosition, s"discriminatorName must be a compile-time Option[String], got ${showCode(discriminatorName.tree)}")
       }
-    val Literal(Constant(nullability: Boolean)) = nullabilityLenient.tree
+    val nullability = literalBoolean(c)(nullabilityLenient, "nullabilityLenient")
 
     impl(c)(discriminator, nullability)
+  }
+
+  // macro arguments are read at compile time, so they must be literals
+  private def literalBoolean(c: blackbox.Context)(e: c.Expr[Boolean], param: String): Boolean = {
+    import c.universe._
+    e.tree match {
+      case Literal(Constant(value: Boolean)) => value
+      case other => c.abort(other.pos, s"$param must be a literal true or false, got: ${showCode(other)}")
+    }
+  }
+
+  private def literalString(c: blackbox.Context)(e: c.Expr[String], param: String): String = {
+    import c.universe._
+    e.tree match {
+      case Literal(Constant(value: String)) => value
+      case other => c.abort(other.pos, s"$param must be a literal string, got: ${showCode(other)}")
+    }
   }
 
   private def impl[T: c.WeakTypeTag](c: blackbox.Context)(discriminatorName: Option[String], nullabilityLenient: Boolean): c.Expr[Schema[T]] = {
@@ -91,15 +103,25 @@ object SchemaMacro {
       val name = field.name.decodedName.toString
       // scalafix:on
       val getter = q"(x: $tpe) => x.${field.name}"
-      val getterNullable = q"(x: $tpe) => x.${field.name}.map(Some(_))"
+      val getterNullable = q"(x: $tpe) => x.${field.name}.map(_root_.scala.Some(_))"
 
-      val fieldType = field.returnType
+      // resolve the field type as seen from the concrete type, so type parameters are substituted:
+      // for F[Int] the field `value: A` becomes Int; for (Int, String) `_1: T1` becomes Int
+      // val fieldType = field.returnType is not enough
+      val fieldType = field.typeSignatureIn(tpe).finalResultType
 
-      if (fieldType.typeConstructor <:< typeOf[Option[?]].typeConstructor)
+      // None.type is never written; on reads it is always None, any stored value is ignored
+      if (fieldType =:= typeOf[None.type])
+        q"""field.opt[_root_.dynosaur.DynamoValue]($name, (_: $tpe) => _root_.scala.None).map(_ => _root_.scala.None)"""
+      // Some[A] is a required field of type A, wrapped into Some on reads
+      else if (fieldType.typeSymbol == typeOf[Some[?]].typeSymbol)
+        q"""field[${fieldType.typeArgs.head}]($name, (x: $tpe) => x.${field.name}.value).map(_root_.scala.Some(_))"""
+      // Option[A] is an optional field of type A
+      else if (fieldType.typeConstructor <:< typeOf[Option[?]].typeConstructor)
         fieldType match {
           case TypeRef(_, _, List(inner)) =>
             if (nullabilityLenient)
-              q"""field.opt[$fieldType]($name, $getterNullable)(Schema.nullable).map(_.flatten)"""
+              q"""field.opt[$fieldType]($name, $getterNullable)(_root_.dynosaur.Schema.nullable).map(_.flatten)"""
             else
               q"""field.opt[$inner]($name, $getter)"""
           case _ =>
@@ -144,7 +166,7 @@ object SchemaMacro {
 
     // const is used a discriminator
     val discriminatedRecord =
-      discriminatorLiteral.fold(convertedRecord)(discriminator => q"""field.const[String]($discriminator, $companionLiteral) *> $convertedRecord""")
+      discriminatorLiteral.fold(convertedRecord)(discriminator => q"""field.const[_root_.scala.Predef.String]($discriminator, $companionLiteral) *> $convertedRecord""")
 
     val instance =
       q"""
@@ -174,7 +196,13 @@ object SchemaMacro {
       else raw
     }
 
-    val knownDirectSubclassesTypes = knownDirectSubclasses.map(applyTypeArgs).sortBy(_.typeSymbol.fullName)
+    // declaration order, to align with the Scala 3 Mirror;
+    // symbols loaded from a compiled jar have no position; fall back to the name order there
+    val orderedSubclasses =
+      if (knownDirectSubclasses.forall(_.pos != NoPosition)) knownDirectSubclasses.sortBy(_.pos.point)
+      else knownDirectSubclasses.sortBy(_.fullName)
+
+    val knownDirectSubclassesTypes = orderedSubclasses.map(applyTypeArgs)
 
     // for each subtype S, expand:
     //   val sS = SchemaAuto.derive[S](discriminatorName, nullabilityLenient)

@@ -22,10 +22,10 @@ lazy val commonSettings = Seq(
   }),
   Test / scalacOptions ++= when(scalaBinaryVersion.value.startsWith("3"))("-experimental"),
   description := "Dynosaur derivation library",
-  licenses := Seq("Apache-2.0" -> url("http://www.apache.org/licenses/LICENSE-2.0.html")),
-  homepage := Some(url("https://github.com/pomadchin/dynosaur-derivation")),
+  licenses := Seq("Apache-2.0" -> uri("http://www.apache.org/licenses/LICENSE-2.0.html")),
+  homepage := Some(uri("https://github.com/pomadchin/dynosaur-derivation")),
   scmInfo := Some(
-    ScmInfo(url("https://github.com/pomadchin/dynosaur-derivation"), "scm:git:git@github.com:pomadchin/dynosaur-derivation.git")
+    ScmInfo(uri("https://github.com/pomadchin/dynosaur-derivation"), "scm:git:git@github.com:pomadchin/dynosaur-derivation.git")
   ),
   versionScheme := Some("semver-spec"),
   Test / publishArtifact := false,
@@ -35,14 +35,14 @@ lazy val commonSettings = Seq(
       "pomadchin",
       "Grigory Pomadchin",
       "@pomadchin",
-      url("https://github.com/pomadchin")
+      uri("https://github.com/pomadchin")
     )
   ),
   // resolvers
   resolvers += Resolver.sonatypeCentralSnapshots,
   // compiler plugins
   libraryDependencies ++= when(scalaBinaryVersion.value.startsWith("2"))(
-    compilerPlugin("org.typelevel" % "kind-projector" % "0.13.4" cross CrossVersion.full)
+    compilerPlugin(("org.typelevel" % "kind-projector" % "0.13.4").cross(CrossVersion.full))
   )
 )
 

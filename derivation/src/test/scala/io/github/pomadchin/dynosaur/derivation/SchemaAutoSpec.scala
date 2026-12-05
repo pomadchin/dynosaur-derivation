@@ -4,6 +4,7 @@ import dynosaur.{DynamoValue as V, Schema}
 import cats.syntax.option.*
 import cats.syntax.either.*
 import cats.syntax.monoid.*
+import cats.syntax.apply.*
 import org.scalatest.funspec.AnyFunSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -13,7 +14,9 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
   describe("SchemaAutoSpec") {
     it("should derive schema for case class with no discriminator") {
       val actual = Document("id", 1, 2L, Some(true), Some("test"))
+
       val schema = SchemaAuto.derive[Document]
+
       val expected = V.m(
         "field0" -> V.s(actual.field0),
         "field1" -> V.n(actual.field1),
@@ -27,7 +30,9 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
 
     it("should derive schema for case class with discriminator") {
       val actual = Document("id", 1, 2L, Some(true), Some("test"))
+
       val schema = SchemaAuto.derive[Document]("discriminator")
+
       val expected = V.m(
         "discriminator" -> V.s("Document"),
         "field0" -> V.s(actual.field0),
@@ -244,6 +249,7 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
     it("should derive schema with discriminator for the optional fields, leniency to nullability") {
       val actual = DocumentSmall("id", Some("field"))
       val actualNone = DocumentSmall("id", None)
+
       val schema = SchemaAuto.derive[DocumentSmall]("discriminator")
 
       val expected = V.m(
@@ -271,6 +277,7 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
     it("should derive schema with discriminator for the optional fields, leniency to nullability is disabled") {
       val actual = DocumentSmall("id", Some("field"))
       val actualNone = DocumentSmall("id", None)
+
       val schema = SchemaAuto.derive[DocumentSmall]("discriminator", false)
 
       val expected = V.m(
@@ -298,6 +305,7 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
     it("should derive schema without discriminator for the optional fields, leniency to nullability") {
       val actual = DocumentSmall("id", Some("field"))
       val actualNone = DocumentSmall("id", None)
+
       val schema = SchemaAuto.derive[DocumentSmall]
 
       val expected = V.m(
@@ -322,6 +330,7 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
     it("should derive schema without discriminator for the optional fields, leniency to nullability is disabled") {
       val actual = DocumentSmall("id", Some("field"))
       val actualNone = DocumentSmall("id", None)
+
       val schema = SchemaAuto.derive[DocumentSmall](false)
 
       val expected = V.m(
@@ -341,6 +350,145 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
       check(schema, actual, expected)
       check(schema, actualNone, expectedOptional)
       schema.read(notExpectedNull).isLeft shouldBe true
+    }
+
+    it("should derive schema for case class with a tuple-typed field") {
+      val actual = DocumentWithTuple(1 -> "one", 2)
+
+      implicit val tupleSchema: Schema[(Int, String)] = SchemaAuto.derive[(Int, String)]
+      val schema = SchemaAuto.derive[DocumentWithTuple]
+
+      val expected = V.m(
+        "field0" -> V.m("_1" -> V.n(1), "_2" -> V.s("one")),
+        "field1" -> V.n(2)
+      )
+
+      check(schema, actual, expected)
+    }
+
+    it("should derive schema for the nested sealed family") {
+      val actual1 = DocumentC("field0")
+      val actual2 = DocumentD("field0", 1)
+      val actual3 = DocumentE("field0", true)
+
+      val schema = SchemaAuto.derive[DocumentNested]("discriminator")
+
+      val expected1 = V.m(
+        "discriminator" -> V.s("DocumentC"),
+        "field0" -> V.s(actual1.field0)
+      )
+
+      val expected2 = V.m(
+        "discriminator" -> V.s("DocumentD"),
+        "field0" -> V.s(actual2.field0),
+        "field1" -> V.n(actual2.field1)
+      )
+
+      val expected3 = V.m(
+        "discriminator" -> V.s("DocumentE"),
+        "field0" -> V.s(actual3.field0),
+        "field1" -> V.bool(actual3.field1)
+      )
+
+      check(schema, actual1: DocumentNested, expected1)
+      check(schema, actual2: DocumentNested, expected2)
+      check(schema, actual3: DocumentNested, expected3)
+    }
+
+    it("should derive schema for the recursive sealed family with Schema.recursive") {
+      val actual: DocumentTree = DocumentNode(List(DocumentLeaf("leaf0"), DocumentNode(List(DocumentLeaf("leaf1")))))
+
+      // self is the only implicit Schema[DocumentTree] in scope; an implicit outer val would make it ambiguous in Scala 2
+      val schema: Schema[DocumentTree] = Schema.recursive[DocumentTree] { implicit schema => SchemaAuto.derive[DocumentTree]("discriminator") }
+
+      val expected = V.m(
+        "discriminator" -> V.s("DocumentNode"),
+        "field0" -> V.l(
+          V.m(
+            "discriminator" -> V.s("DocumentLeaf"),
+            "field0" -> V.s("leaf0")
+          ),
+          V.m(
+            "discriminator" -> V.s("DocumentNode"),
+            "field0" -> V.l(
+              V.m(
+                "discriminator" -> V.s("DocumentLeaf"),
+                "field0" -> V.s("leaf1")
+              )
+            )
+          )
+        )
+      )
+
+      check(schema, actual, expected)
+    }
+
+    it("should derive schema for Some[_] and None.type fields") {
+      // Some[_] is a required field
+      val actualSome = DocumentSome(Some(1))
+      val schemaSome = SchemaAuto.derive[DocumentSome]
+
+      check(schemaSome, actualSome, V.m("field0" -> V.n(1)))
+      schemaSome.read(V.m()).isLeft shouldBe true
+
+      // None.type is never written, and is None on reads
+      val actualNone = DocumentNone(None, "field1")
+      val schemaNone = SchemaAuto.derive[DocumentNone]
+
+      check(schemaNone, actualNone, V.m("field1" -> V.s("field1")))
+      schemaNone.read(V.m("field0" -> V.s("ignored"), "field1" -> V.s("field1"))) shouldBe actualNone.asRight
+    }
+
+    it("should derive schema for generic case class") {
+      val actual = DocumentGeneric[Int, String](1, Some("opt"), "tag")
+      val actualNone = DocumentGeneric[Int, String](1, None, "tag")
+      val schema = SchemaAuto.derive[DocumentGeneric[Int, String]]
+
+      val expected = V.m(
+        "field0" -> V.n(1),
+        "field1" -> V.s("opt"),
+        "field2" -> V.s("tag")
+      )
+
+      val expectedNone = V.m(
+        "field0" -> V.n(1),
+        "field2" -> V.s("tag")
+      )
+
+      check(schema, actual, expected)
+      check(schema, actualNone, expectedNone)
+    }
+
+    it("should derive schema for the sealed family without discriminator in the declaration order") {
+      val actual1 = DocumentZ("field0", 1)
+      val actual2 = DocumentY("field0")
+
+      val schema = SchemaAuto.derive[DocumentOrdered]
+
+      val expected1 = V.m(
+        "field0" -> V.s(actual1.field0),
+        "field1" -> V.n(actual1.field1)
+      )
+
+      val expected2 = V.m(
+        "field0" -> V.s(actual2.field0)
+      )
+
+      check(schema, actual1: DocumentOrdered, expected1)
+      check(schema, actual2: DocumentOrdered, expected2)
+    }
+
+    it("should not derive schema with non-constant arguments") {
+      // arguments are read at compile time
+      def lenient: Boolean = true
+      def discriminator: String = "discriminator"
+      def discriminatorOpt: Option[String] = Some("discriminator")
+
+      assertDoesNotCompile("SchemaAuto.derive[DocumentA](lenient)")
+      assertDoesNotCompile("SchemaAuto.derive[DocumentA](discriminator)")
+      assertDoesNotCompile("SchemaAuto.derive[DocumentA](discriminator, true)")
+      assertDoesNotCompile("SchemaAuto.derive[DocumentA](discriminatorOpt, true)")
+      assertDoesNotCompile("SchemaAuto.derive[DocumentFamily](discriminator)")
     }
   }
 }
@@ -483,4 +631,26 @@ object SchemaAutoSpec {
   sealed trait DocumentFamily
   case class DocumentA(field0: String) extends DocumentFamily
   case class DocumentB(field0: String, field1: String) extends DocumentFamily
+
+  final case class DocumentWithTuple(field0: (Int, String), field1: Int)
+
+  final case class DocumentGeneric[A, B](field0: A, field1: Option[B], field2: String)
+
+  sealed trait DocumentOrdered
+  final case class DocumentZ(field0: String, field1: Int) extends DocumentOrdered
+  final case class DocumentY(field0: String) extends DocumentOrdered
+
+  final case class DocumentSome(field0: Some[Int])
+  final case class DocumentNone(field0: None.type, field1: String)
+
+  sealed trait DocumentTree
+  final case class DocumentLeaf(field0: String) extends DocumentTree
+  final case class DocumentNode(field0: List[DocumentTree]) extends DocumentTree
+
+  sealed trait DocumentNested
+  final case class DocumentC(field0: String) extends DocumentNested
+
+  sealed trait DocumentNestedFamily extends DocumentNested
+  final case class DocumentD(field0: String, field1: Int) extends DocumentNestedFamily
+  final case class DocumentE(field0: String, field1: Boolean) extends DocumentNestedFamily
 }
