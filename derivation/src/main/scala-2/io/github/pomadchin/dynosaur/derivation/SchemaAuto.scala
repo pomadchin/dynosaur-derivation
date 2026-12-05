@@ -26,23 +26,18 @@ object SchemaMacro {
     impl(c)(None, nullabilityLenient = true)
 
   def implNoDiscriminatorAndNullability[T: c.WeakTypeTag](c: blackbox.Context)(nullabilityLenient: c.Expr[Boolean]): c.Expr[Schema[T]] = {
-    import c.universe._
-    val Literal(Constant(nullability: Boolean)) = nullabilityLenient.tree
-    impl(c)(None, nullability)
+    impl(c)(None, literalBoolean(c)(nullabilityLenient, "nullabilityLenient"))
   }
 
   def implWithDiscriminator[T: c.WeakTypeTag](c: blackbox.Context)(discriminatorName: c.Expr[String]): c.Expr[Schema[T]] = {
-    import c.universe._
-    val Literal(Constant(discriminator: String)) = discriminatorName.tree
-    impl(c)(Some(discriminator), nullabilityLenient = true)
+    impl(c)(Some(literalString(c)(discriminatorName, "discriminatorName")), nullabilityLenient = true)
   }
 
   def implWithDiscriminatorAndNullability[T: c.WeakTypeTag](
     c: blackbox.Context
   )(discriminatorName: c.Expr[String], nullabilityLenient: c.Expr[Boolean]): c.Expr[Schema[T]] = {
-    import c.universe._
-    val Literal(Constant(discriminator: String)) = discriminatorName.tree
-    val Literal(Constant(nullability: Boolean)) = nullabilityLenient.tree
+    val discriminator = literalString(c)(discriminatorName, "discriminatorName")
+    val nullability = literalBoolean(c)(nullabilityLenient, "nullabilityLenient")
     impl(c)(Some(discriminator), nullability)
   }
 
@@ -57,9 +52,26 @@ object SchemaMacro {
         case _: Throwable =>
           c.abort(c.enclosingPosition, s"discriminatorName must be a compile-time Option[String], got ${showCode(discriminatorName.tree)}")
       }
-    val Literal(Constant(nullability: Boolean)) = nullabilityLenient.tree
+    val nullability = literalBoolean(c)(nullabilityLenient, "nullabilityLenient")
 
     impl(c)(discriminator, nullability)
+  }
+
+  // macro arguments are read at compile time, so they must be literals
+  private def literalBoolean(c: blackbox.Context)(e: c.Expr[Boolean], param: String): Boolean = {
+    import c.universe._
+    e.tree match {
+      case Literal(Constant(value: Boolean)) => value
+      case other => c.abort(other.pos, s"$param must be a literal true or false, got: ${showCode(other)}")
+    }
+  }
+
+  private def literalString(c: blackbox.Context)(e: c.Expr[String], param: String): String = {
+    import c.universe._
+    e.tree match {
+      case Literal(Constant(value: String)) => value
+      case other => c.abort(other.pos, s"$param must be a literal string, got: ${showCode(other)}")
+    }
   }
 
   private def impl[T: c.WeakTypeTag](c: blackbox.Context)(discriminatorName: Option[String], nullabilityLenient: Boolean): c.Expr[Schema[T]] = {

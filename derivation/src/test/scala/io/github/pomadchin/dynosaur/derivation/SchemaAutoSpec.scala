@@ -439,6 +439,26 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
       schemaNone.read(V.m("field0" -> V.s("ignored"), "field1" -> V.s("field1"))) shouldBe actualNone.asRight
     }
 
+    it("should derive schema for generic case class") {
+      val actual = DocumentGeneric[Int, String](1, Some("opt"), "tag")
+      val actualNone = DocumentGeneric[Int, String](1, None, "tag")
+      val schema = SchemaAuto.derive[DocumentGeneric[Int, String]]
+
+      val expected = V.m(
+        "field0" -> V.n(1),
+        "field1" -> V.s("opt"),
+        "field2" -> V.s("tag")
+      )
+
+      val expectedNone = V.m(
+        "field0" -> V.n(1),
+        "field2" -> V.s("tag")
+      )
+
+      check(schema, actual, expected)
+      check(schema, actualNone, expectedNone)
+    }
+
     it("should derive schema for the sealed family without discriminator in the declaration order") {
       val actual1 = DocumentZ("field0", 1)
       val actual2 = DocumentY("field0")
@@ -458,24 +478,17 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
       check(schema, actual2: DocumentOrdered, expected2)
     }
 
-    it("should derive schema for generic case class") {
-      val actual = DocumentGeneric[Int, String](1, Some("opt"), "tag")
-      val actualNone = DocumentGeneric[Int, String](1, None, "tag")
-      val schema = SchemaAuto.derive[DocumentGeneric[Int, String]]
+    it("should not derive schema with non-constant arguments") {
+      // arguments are read at compile time
+      def lenient: Boolean = true
+      def discriminator: String = "discriminator"
+      def discriminatorOpt: Option[String] = Some("discriminator")
 
-      val expected = V.m(
-        "field0" -> V.n(1),
-        "field1" -> V.s("opt"),
-        "field2" -> V.s("tag")
-      )
-
-      val expectedNone = V.m(
-        "field0" -> V.n(1),
-        "field2" -> V.s("tag")
-      )
-
-      check(schema, actual, expected)
-      check(schema, actualNone, expectedNone)
+      assertDoesNotCompile("SchemaAuto.derive[DocumentA](lenient)")
+      assertDoesNotCompile("SchemaAuto.derive[DocumentA](discriminator)")
+      assertDoesNotCompile("SchemaAuto.derive[DocumentA](discriminator, true)")
+      assertDoesNotCompile("SchemaAuto.derive[DocumentA](discriminatorOpt, true)")
+      assertDoesNotCompile("SchemaAuto.derive[DocumentFamily](discriminator)")
     }
   }
 }

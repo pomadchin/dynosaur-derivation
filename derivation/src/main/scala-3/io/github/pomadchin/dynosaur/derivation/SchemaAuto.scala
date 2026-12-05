@@ -11,7 +11,7 @@ import cats.free.FreeApplicative
 import cats.data.Chain
 
 import scala.deriving.Mirror
-import scala.compiletime.{constValue, constValueTuple, erasedValue, summonFrom, summonInline}
+import scala.compiletime.{constValue, constValueTuple, erasedValue, requireConst, summonFrom, summonInline}
 
 object SchemaAuto:
   inline def derive[T](using m: Mirror.Of[T]): Schema[T] = derive[T](true)
@@ -19,25 +19,29 @@ object SchemaAuto:
   inline def derive[T](inline nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
     derive[T](None, nullabilityLenient)
 
-  inline def derive[T](discriminatorName: String)(using m: Mirror.Of[T]): Schema[T] =
+  inline def derive[T](inline discriminatorName: String)(using m: Mirror.Of[T]): Schema[T] =
     derive[T](discriminatorName, true)
 
-  inline def derive[T](discriminatorName: String, inline nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
-    derive[T](discriminatorName.some, nullabilityLenient)
+  inline def derive[T](inline discriminatorName: String, inline nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
+    derive[T](Some(discriminatorName), nullabilityLenient)
 
-  inline def derive[T](discriminatorName: Option[String], inline nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
+  // arguments must be compile-time constants, same as the Scala 2 macro
+  inline def derive[T](inline discriminatorName: Option[String], inline nullabilityLenient: Boolean)(using m: Mirror.Of[T]): Schema[T] =
+    requireConst(nullabilityLenient)
+    requireConstOption(discriminatorName)
     inline m match
       case p: Mirror.ProductOf[T] => deriveProduct[T](discriminatorName, nullabilityLenient)(using p)
       case s: Mirror.SumOf[T] => deriveSum[T](discriminatorName, nullabilityLenient)(using s)
 
   // when nullabilityLenient is set to true, optional fields can be interpreted as either explicitly null or as completely missing
   // schema favours missing fields on writes, but accepts both on reads
-  private inline def deriveProduct[T](discriminatorName: Option[String], inline nullabilityLenient: Boolean)(using m: Mirror.ProductOf[T]): Schema[T] =
+  private inline def deriveProduct[T](inline discriminatorName: Option[String], inline nullabilityLenient: Boolean)(using m: Mirror.ProductOf[T]): Schema[T] =
     val names = constValueTuple[m.MirroredElemLabels].toList.map(_.toString)
     // field values are accumulated as a flat List[Any] in declaration order
     val fields = collectFields[T, m.MirroredElemTypes](names, 0)(using nullabilityLenient).map(values => m.fromProduct(Tuple.fromArray(values.toArray)))
 
-    discriminatorName match
+    // discriminatorName is a compile-time constant, so only the matching branch is generated
+    inline discriminatorName match
       case Some(discriminator) =>
         val className = constValue[m.MirroredLabel]
         Schema.fields(Schema.field[T].const[String](discriminator, className) *> fields)
@@ -98,10 +102,10 @@ object SchemaAuto:
         val getter: T => A = (t: T) => t.productElement[A](idx)
         Schema.field[T](name, getter)(using schema)
 
-  private inline def deriveSum[T](discriminatorName: Option[String], inline nullabilityLenient: Boolean)(using m: Mirror.SumOf[T]): Schema[T] =
+  private inline def deriveSum[T](inline discriminatorName: Option[String], inline nullabilityLenient: Boolean)(using m: Mirror.SumOf[T]): Schema[T] =
     Schema.oneOf[T](altBuilder[T, m.MirroredElemTypes](_, discriminatorName, nullabilityLenient))
 
-  private inline def altBuilder[T, Elems <: Tuple](alt: AltBuilder[T], discriminatorName: Option[String], inline nullabilityLenient: Boolean): Chain[Alt[T]] =
+  private inline def altBuilder[T, Elems <: Tuple](alt: AltBuilder[T], inline discriminatorName: Option[String], inline nullabilityLenient: Boolean): Chain[Alt[T]] =
     inline erasedValue[Elems] match
       case _: EmptyTuple =>
         Chain.nil
@@ -113,6 +117,11 @@ object SchemaAuto:
         inline erasedValue[t] match
           case _: EmptyTuple => head
           case _ => head |+| altBuilder[T, t](alt, discriminatorName, nullabilityLenient)
+
+  private inline def requireConstOption(inline value: Option[String]): Unit =
+    inline value match
+      case Some(name) => requireConst(name)
+      case None => ()
 
   private inline def summonOrElse[T](orElse: => T): T = summonFrom {
     case t: T => t
