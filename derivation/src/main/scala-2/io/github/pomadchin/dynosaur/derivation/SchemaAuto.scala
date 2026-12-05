@@ -184,7 +184,13 @@ object SchemaMacro {
       else raw
     }
 
-    val knownDirectSubclassesTypes = knownDirectSubclasses.map(applyTypeArgs).sortBy(_.typeSymbol.fullName)
+    // declaration order, to align with the Scala 3 Mirror;
+    // symbols loaded from a compiled jar have no position; fall back to the name order there
+    val orderedSubclasses =
+      if (knownDirectSubclasses.forall(_.pos != NoPosition)) knownDirectSubclasses.sortBy(_.pos.point)
+      else knownDirectSubclasses.sortBy(_.fullName)
+
+    val knownDirectSubclassesTypes = orderedSubclasses.map(applyTypeArgs)
 
     // for each subtype S, expand:
     //   val sS = SchemaAuto.derive[S](discriminatorName, nullabilityLenient)

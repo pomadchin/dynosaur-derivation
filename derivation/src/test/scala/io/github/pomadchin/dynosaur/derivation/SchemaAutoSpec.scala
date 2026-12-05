@@ -439,6 +439,25 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
       schemaNone.read(V.m("field0" -> V.s("ignored"), "field1" -> V.s("field1"))) shouldBe actualNone.asRight
     }
 
+    it("should derive schema for the sealed family without discriminator in the declaration order") {
+      val actual1 = DocumentZ("field0", 1)
+      val actual2 = DocumentY("field0")
+
+      val schema = SchemaAuto.derive[DocumentOrdered]
+
+      val expected1 = V.m(
+        "field0" -> V.s(actual1.field0),
+        "field1" -> V.n(actual1.field1)
+      )
+
+      val expected2 = V.m(
+        "field0" -> V.s(actual2.field0)
+      )
+
+      check(schema, actual1: DocumentOrdered, expected1)
+      check(schema, actual2: DocumentOrdered, expected2)
+    }
+
     it("should derive schema for generic case class") {
       val actual = DocumentGeneric[Int, String](1, Some("opt"), "tag")
       val actualNone = DocumentGeneric[Int, String](1, None, "tag")
@@ -603,6 +622,10 @@ object SchemaAutoSpec {
   final case class DocumentWithTuple(field0: (Int, String), field1: Int)
 
   final case class DocumentGeneric[A, B](field0: A, field1: Option[B], field2: String)
+
+  sealed trait DocumentOrdered
+  final case class DocumentZ(field0: String, field1: Int) extends DocumentOrdered
+  final case class DocumentY(field0: String) extends DocumentOrdered
 
   final case class DocumentSome(field0: Some[Int])
   final case class DocumentNone(field0: None.type, field1: String)
