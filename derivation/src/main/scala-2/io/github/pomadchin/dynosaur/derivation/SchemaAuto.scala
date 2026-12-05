@@ -98,7 +98,14 @@ object SchemaMacro {
       // val fieldType = field.returnType is not enough
       val fieldType = field.typeSignatureIn(tpe).finalResultType
 
-      if (fieldType.typeConstructor <:< typeOf[Option[?]].typeConstructor)
+      // None.type is never written; on reads it is always None, any stored value is ignored
+      if (fieldType =:= typeOf[None.type])
+        q"""field.opt[_root_.dynosaur.DynamoValue]($name, (_: $tpe) => None).map(_ => None)"""
+      // Some[A] is a required field of type A, wrapped into Some on reads
+      else if (fieldType.typeSymbol == typeOf[Some[?]].typeSymbol)
+        q"""field[${fieldType.typeArgs.head}]($name, (x: $tpe) => x.${field.name}.value).map(Some(_))"""
+      // Option[A] is an optional field of type A
+      else if (fieldType.typeConstructor <:< typeOf[Option[?]].typeConstructor)
         fieldType match {
           case TypeRef(_, _, List(inner)) =>
             if (nullabilityLenient)

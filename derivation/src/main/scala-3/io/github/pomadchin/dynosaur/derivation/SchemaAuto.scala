@@ -1,6 +1,6 @@
 package io.github.pomadchin.dynosaur.derivation
 
-import dynosaur.{Prism, Schema}
+import dynosaur.{DynamoValue, Prism, Schema}
 import dynosaur.Schema.structure.{Alt, Field}
 import dynosaur.Schema.AltBuilder
 
@@ -68,6 +68,19 @@ object SchemaAuto:
 
   private inline def fieldFor[T, A](name: String, idx: Int)(using inline nullabilityLenient: Boolean): FreeApplicative[Field[T, *], A] =
     inline erasedValue[A] match
+      // None.type is never written; on reads it is always None, any stored value is ignored
+      case _: None.type =>
+        val field = Schema.field[T].opt[DynamoValue](name, (_: T) => None).map(_ => None)
+        summonInline[None.type =:= A].liftCo(field)
+
+      // Some[a] is a required field of type a, wrapped into Some on reads
+      case _: Some[a] =>
+        val schema = summonInline[Schema[a]]
+        val getter: T => a = (t: T) => t.productElement[Some[a]](idx).value
+        val field = Schema.field[T](name, getter)(using schema).map(Some(_))
+        summonInline[Some[a] =:= A].liftCo(field)
+
+      // Option[A] is an optional field of type A
       case _: Option[a] =>
         val schema = summonInline[Schema[a]]
         val getter: T => Option[a] = (t: T) => t.productElement[Option[a]](idx)
