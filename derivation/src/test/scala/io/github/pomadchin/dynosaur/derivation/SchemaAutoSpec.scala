@@ -358,6 +358,35 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
       check(schema, actual, expected)
     }
 
+    it("should derive schema for the nested sealed family") {
+      val actual1 = DocumentC("field0")
+      val actual2 = DocumentD("field0", 1)
+      val actual3 = DocumentE("field0", true)
+
+      val schema = SchemaAuto.derive[DocumentNested]("discriminator")
+
+      val expected1 = V.m(
+        "discriminator" -> V.s("DocumentC"),
+        "field0" -> V.s(actual1.field0)
+      )
+
+      val expected2 = V.m(
+        "discriminator" -> V.s("DocumentD"),
+        "field0" -> V.s(actual2.field0),
+        "field1" -> V.n(actual2.field1)
+      )
+
+      val expected3 = V.m(
+        "discriminator" -> V.s("DocumentE"),
+        "field0" -> V.s(actual3.field0),
+        "field1" -> V.bool(actual3.field1)
+      )
+
+      check(schema, actual1: DocumentNested, expected1)
+      check(schema, actual2: DocumentNested, expected2)
+      check(schema, actual3: DocumentNested, expected3)
+    }
+
     it("should derive schema for generic case class") {
       val actual = DocumentGeneric[Int, String](1, Some("opt"), "tag")
       val actualNone = DocumentGeneric[Int, String](1, None, "tag")
@@ -522,4 +551,11 @@ object SchemaAutoSpec {
   final case class DocumentWithTuple(field0: (Int, String), field1: Int)
 
   final case class DocumentGeneric[A, B](field0: A, field1: Option[B], field2: String)
+
+  sealed trait DocumentNested
+  final case class DocumentC(field0: String) extends DocumentNested
+
+  sealed trait DocumentNestedFamily extends DocumentNested
+  final case class DocumentD(field0: String, field1: Int) extends DocumentNestedFamily
+  final case class DocumentE(field0: String, field1: Boolean) extends DocumentNestedFamily
 }

@@ -72,7 +72,7 @@ object SchemaAuto:
         val schema = summonInline[Schema[a]]
         val getter: T => Option[a] = (t: T) => t.productElement[Option[a]](idx)
 
-        // nullabilityLenient must be a compile-time constant
+        // nullabilityLenient should be a compile-time constant
         val field =
           inline if nullabilityLenient then Schema.field[T].opt[Option[a]](name, getter(_).map(_.some))(using Schema.nullable[a](using schema)).map(_.flatten)
           else Schema.field[T].opt[a](name, getter)(using schema)
@@ -94,7 +94,7 @@ object SchemaAuto:
         Chain.nil
       case _: (h *: t) =>
         // attempt to summon Schema[h], if not found, derive it
-        val headSchema = summonOrElse(deriveProduct[h](discriminatorName, nullabilityLenient)(using summonInline[Mirror.ProductOf[h]]))
+        val headSchema = summonOrElse(derive[h](discriminatorName, nullabilityLenient)(using summonInline[Mirror.Of[h]]))
         val head = alt[h](headSchema)(using summonInline[Prism[T, h]])
 
         inline erasedValue[t] match
