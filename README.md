@@ -23,7 +23,7 @@ libraryDependencies += "io.github.pomadchin" %% "dynosaur-derivation" % "<latest
 Additional, more detailed examples are available in the tests:
 
 * [Scala 3 Derivation Syntax Spec](https://github.com/pomadchin/dynosaur-derivation/blob/main/derivation/src/test/scala-3/io/github/pomadchin/dynosaur/derivation/SchemaDerivesSyntaxSpec.scala)
-* [Scala 2 / Scala 3 Serivation Spec](https://github.com/pomadchin/dynosaur-derivation/blob/main/derivation/src/test/scala/io/github/pomadchin/dynosaur/derivation/SchemaAutoSpec.scala)
+* [Scala 2 / Scala 3 Derivation Spec](https://github.com/pomadchin/dynosaur-derivation/blob/main/derivation/src/test/scala/io/github/pomadchin/dynosaur/derivation/SchemaAutoSpec.scala)
 
 ### Scala 3 Derivation Syntax
 
