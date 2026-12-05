@@ -4,6 +4,7 @@ import dynosaur.{DynamoValue as V, Schema}
 import cats.syntax.option.*
 import cats.syntax.either.*
 import cats.syntax.monoid.*
+import cats.syntax.apply.*
 import org.scalatest.funspec.AnyFunSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -342,6 +343,26 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
       check(schema, actualNone, expectedOptional)
       schema.read(notExpectedNull).isLeft shouldBe true
     }
+
+    it("should derive schema for case class with a tuple-typed field") {
+      implicit val tupleSchema: Schema[(Int, String)] =
+        Schema.record[(Int, String)] { field =>
+          (
+            field("fst", (_: (Int, String))._1),
+            field("snd", (_: (Int, String))._2)
+          ).mapN(_ -> _)
+        }
+
+      val actual = DocumentWithTuple(1 -> "one", 2)
+      val schema = SchemaAuto.derive[DocumentWithTuple]
+
+      val expected = V.m(
+        "field0" -> V.m("fst" -> V.n(1), "snd" -> V.s("one")),
+        "field1" -> V.n(2)
+      )
+
+      check(schema, actual, expected)
+    }
   }
 }
 
@@ -483,4 +504,6 @@ object SchemaAutoSpec {
   sealed trait DocumentFamily
   case class DocumentA(field0: String) extends DocumentFamily
   case class DocumentB(field0: String, field1: String) extends DocumentFamily
+
+  final case class DocumentWithTuple(field0: (Int, String), field1: Int)
 }

@@ -34,7 +34,8 @@ object SchemaAuto:
   // schema favours missing fields on writes, but accepts both on reads
   private inline def deriveProduct[T](discriminatorName: Option[String], nullabilityLenient: Boolean)(using m: Mirror.ProductOf[T]): Schema[T] =
     val names = constValueTuple[m.MirroredElemLabels].toList.map(_.toString)
-    val fields = collectFields[T, m.MirroredElemTypes](names, 0)(using nullabilityLenient).map(nested => m.fromProduct(flatten(nested)))
+    // field values are accumulated as a flat List[Any] in declaration order
+    val fields = collectFields[T, m.MirroredElemTypes](names, 0)(using nullabilityLenient).map(values => m.fromProduct(Tuple.fromArray(values.toArray)))
 
     discriminatorName match
       case Some(discriminator) =>
@@ -43,26 +44,27 @@ object SchemaAuto:
       case None =>
         Schema.fields(fields)
 
-  private inline def collectFields[T, Elems <: Tuple](names: List[String], idx: Int)(using nullabilityLenient: Boolean): FreeApplicative[Field[T, *], Tuple] =
+  // fields are processed in chunks of 21 to stay within the inline recursion limit (-Xmax-inlines, 32 by default)
+  private inline def collectFields[T, Elems <: Tuple](names: List[String], idx: Int)(using nullabilityLenient: Boolean): FreeApplicative[Field[T, *], List[Any]] =
     inline erasedValue[Elems] match
       case _: EmptyTuple =>
-        FreeApplicative.pure(EmptyTuple)
+        FreeApplicative.pure(Nil)
       case _: (t0 *: t1 *: t2 *: t3 *: t4 *: t5 *: t6 *: t7 *: t8 *: t9 *: t10 *: t11 *: t12 *: t13 *: t14 *: t15 *: t16 *: t17 *: t18 *: t19 *: t20 *: tail) =>
         val (headNames, tailNames) = names.splitAt(21)
         val head = buildField[T, Tuple.Take[Elems, 21]](headNames, idx)
         val tail = collectFields[T, Tuple.Drop[Elems, 21]](tailNames, idx + 21)
-        (head, tail).mapN((h, t) => h *: t)
+        (head, tail).mapN(_ ::: _)
       case _ =>
         buildField[T, Elems](names, idx)
 
-  private inline def buildField[T, Elems <: Tuple](names: List[String], idx: Int)(using nullabilityLenient: Boolean): FreeApplicative[Field[T, *], Tuple] =
+  private inline def buildField[T, Elems <: Tuple](names: List[String], idx: Int)(using nullabilityLenient: Boolean): FreeApplicative[Field[T, *], List[Any]] =
     inline erasedValue[Elems] match
       case _: EmptyTuple =>
-        FreeApplicative.pure(EmptyTuple)
+        FreeApplicative.pure(Nil)
       case _: (h *: t) =>
         val head = fieldFor[T, h](names.head, idx)
         val tail = buildField[T, t](names.tail, idx + 1)
-        (head, tail).mapN(_ *: _)
+        (head, tail).mapN(_ :: _)
 
   private inline def fieldFor[T, A](name: String, idx: Int)(using nullabilityLenient: Boolean): FreeApplicative[Field[T, *], A] =
     inline erasedValue[A] match
@@ -104,14 +106,6 @@ object SchemaAuto:
     case t: T => t
     case _ => orElse
   }
-
-  private def flatten(t: Tuple): Tuple =
-    def loop(elems: List[Any]): Tuple = elems match
-      case Nil => EmptyTuple
-      case (h: Tuple) :: tail => flatten(h) ++ loop(tail)
-      case h :: tail => h *: loop(tail)
-
-    loop(t.toList)
 
   extension [T](t: T)
     inline def productElement[R](idx: Int): R =
