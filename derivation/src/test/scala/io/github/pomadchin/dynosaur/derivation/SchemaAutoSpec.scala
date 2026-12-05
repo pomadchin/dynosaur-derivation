@@ -387,6 +387,34 @@ class SchemaAutoSpec extends AnyFunSpec with Matchers with SchemaCheckers {
       check(schema, actual3: DocumentNested, expected3)
     }
 
+    it("should derive schema for the recursive sealed family with Schema.recursive") {
+      // self is the only implicit Schema[DocumentTree] in scope; an implicit outer val would make it ambiguous in Scala 2
+      val schema: Schema[DocumentTree] = Schema.recursive[DocumentTree] { implicit schema => SchemaAuto.derive[DocumentTree]("discriminator") }
+
+      val actual: DocumentTree = DocumentNode(List(DocumentLeaf("leaf0"), DocumentNode(List(DocumentLeaf("leaf1")))))
+
+      val expected = V.m(
+        "discriminator" -> V.s("DocumentNode"),
+        "field0" -> V.l(
+          V.m(
+            "discriminator" -> V.s("DocumentLeaf"),
+            "field0" -> V.s("leaf0")
+          ),
+          V.m(
+            "discriminator" -> V.s("DocumentNode"),
+            "field0" -> V.l(
+              V.m(
+                "discriminator" -> V.s("DocumentLeaf"),
+                "field0" -> V.s("leaf1")
+              )
+            )
+          )
+        )
+      )
+
+      check(schema, actual, expected)
+    }
+
     it("should derive schema for generic case class") {
       val actual = DocumentGeneric[Int, String](1, Some("opt"), "tag")
       val actualNone = DocumentGeneric[Int, String](1, None, "tag")
@@ -551,6 +579,10 @@ object SchemaAutoSpec {
   final case class DocumentWithTuple(field0: (Int, String), field1: Int)
 
   final case class DocumentGeneric[A, B](field0: A, field1: Option[B], field2: String)
+
+  sealed trait DocumentTree
+  final case class DocumentLeaf(field0: String) extends DocumentTree
+  final case class DocumentNode(field0: List[DocumentTree]) extends DocumentTree
 
   sealed trait DocumentNested
   final case class DocumentC(field0: String) extends DocumentNested
