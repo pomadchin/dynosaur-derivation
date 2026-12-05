@@ -1,5 +1,5 @@
-val scala213 = "2.13.16"
-val scala3 = "3.7.0"
+val scala213 = "2.13.18"
+val scala3 = "3.9.0"
 val scalaVersions = Seq(scala213, scala3)
 
 lazy val commonSettings = Seq(
@@ -42,7 +42,7 @@ lazy val commonSettings = Seq(
   resolvers += Resolver.sonatypeCentralSnapshots,
   // compiler plugins
   libraryDependencies ++= when(scalaBinaryVersion.value.startsWith("2"))(
-    compilerPlugin("org.typelevel" % "kind-projector" % "0.13.3" cross CrossVersion.full)
+    compilerPlugin("org.typelevel" % "kind-projector" % "0.13.4" cross CrossVersion.full)
   )
 )
 
@@ -58,7 +58,7 @@ lazy val derivation = project
   .settings(
     libraryDependencies ++= Seq(
       "org.systemfw" %% "dynosaur-core" % "0.7.1",
-      "org.scalatest" %% "scalatest" % "3.2.19" % Test
+      "org.scalatest" %% "scalatest" % "3.2.20" % Test
     )
   )
   .settings(
