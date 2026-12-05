@@ -91,7 +91,7 @@ object SchemaMacro {
       val name = field.name.decodedName.toString
       // scalafix:on
       val getter = q"(x: $tpe) => x.${field.name}"
-      val getterNullable = q"(x: $tpe) => x.${field.name}.map(Some(_))"
+      val getterNullable = q"(x: $tpe) => x.${field.name}.map(_root_.scala.Some(_))"
 
       // resolve the field type as seen from the concrete type, so type parameters are substituted:
       // for F[Int] the field `value: A` becomes Int; for (Int, String) `_1: T1` becomes Int
@@ -100,16 +100,16 @@ object SchemaMacro {
 
       // None.type is never written; on reads it is always None, any stored value is ignored
       if (fieldType =:= typeOf[None.type])
-        q"""field.opt[_root_.dynosaur.DynamoValue]($name, (_: $tpe) => None).map(_ => None)"""
+        q"""field.opt[_root_.dynosaur.DynamoValue]($name, (_: $tpe) => _root_.scala.None).map(_ => _root_.scala.None)"""
       // Some[A] is a required field of type A, wrapped into Some on reads
       else if (fieldType.typeSymbol == typeOf[Some[?]].typeSymbol)
-        q"""field[${fieldType.typeArgs.head}]($name, (x: $tpe) => x.${field.name}.value).map(Some(_))"""
+        q"""field[${fieldType.typeArgs.head}]($name, (x: $tpe) => x.${field.name}.value).map(_root_.scala.Some(_))"""
       // Option[A] is an optional field of type A
       else if (fieldType.typeConstructor <:< typeOf[Option[?]].typeConstructor)
         fieldType match {
           case TypeRef(_, _, List(inner)) =>
             if (nullabilityLenient)
-              q"""field.opt[$fieldType]($name, $getterNullable)(Schema.nullable).map(_.flatten)"""
+              q"""field.opt[$fieldType]($name, $getterNullable)(_root_.dynosaur.Schema.nullable).map(_.flatten)"""
             else
               q"""field.opt[$inner]($name, $getter)"""
           case _ =>
@@ -154,7 +154,7 @@ object SchemaMacro {
 
     // const is used a discriminator
     val discriminatedRecord =
-      discriminatorLiteral.fold(convertedRecord)(discriminator => q"""field.const[String]($discriminator, $companionLiteral) *> $convertedRecord""")
+      discriminatorLiteral.fold(convertedRecord)(discriminator => q"""field.const[_root_.scala.Predef.String]($discriminator, $companionLiteral) *> $convertedRecord""")
 
     val instance =
       q"""
